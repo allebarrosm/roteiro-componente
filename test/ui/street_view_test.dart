@@ -127,7 +127,8 @@ void main() {
   });
 
   group('RoteiroMapController.openStreetView', () {
-    test('ativa com a coordenada verificada e fecha no segundo toque', () async {
+    test('ativa com a coordenada verificada e fecha no segundo toque',
+        () async {
       final service = _FakeStreetViewService(
         const RoteiroStreetViewResult(
           available: true,

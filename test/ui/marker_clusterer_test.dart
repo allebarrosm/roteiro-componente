@@ -48,8 +48,9 @@ void main() {
     };
     expect(byIcon[_red]!.count, 3);
     expect(byIcon[_blue]!.count, 2);
-    // O representante é um ponto real do grupo, com o ícone do grupo.
-    expect(byIcon[_red]!.representative.markerId.value, 'r2');
+    // O representante é um ponto real do grupo (o mais perto da semente,
+    // r1), com o ícone do grupo.
+    expect(byIcon[_red]!.representative.markerId.value, 'r1');
   });
 
   test('agrupa ícones iguais mesmo sendo instâncias diferentes', () {
@@ -99,14 +100,34 @@ void main() {
     final positions = result.clusters.map((c) => c.position).toSet();
     expect(positions, hasLength(3), reason: 'ícones não se sobrepõem');
 
-    // O tipo com mais clientes fica sobre um cliente real (não cai no mar).
-    final primary = result.clusters.first;
-    expect(primary.primary, isTrue);
-    expect(
-      markers.map((m) => m.position),
-      contains(primary.position),
-    );
+    // Todo ícone fica sobre um cliente real do próprio tipo (não cai no mar).
+    for (final cluster in result.clusters) {
+      expect(
+          cluster.members.map((m) => m.position), contains(cluster.position));
+    }
+    expect(result.clusters.first.primary, isTrue);
     expect(result.clusters.skip(1).every((c) => !c.primary), isTrue);
+  });
+
+  test('ícones da área ficam em clientes reais que não se encostam', () {
+    // Litoral: clientes em linha norte-sul; nada a leste (mar).
+    final markers = <Marker>[
+      for (var k = 0; k < 6; k++)
+        _m('a$k', -23.95 + k * 0.02, -46.33, k.isEven ? null : _blue),
+    ];
+
+    final result = clusterer.cluster(markers, zoom: 9);
+
+    expect(result.clusters, hasLength(2));
+    final positions = markers.map((m) => m.position).toSet();
+    for (final cluster in result.clusters) {
+      expect(positions, contains(cluster.position));
+      expect(cluster.position.longitude, -46.33);
+    }
+    expect(
+      result.clusters[0].position,
+      isNot(result.clusters[1].position),
+    );
   });
 
   test('enquadramento ignora ponto muito distante (GPS do emulador)', () {

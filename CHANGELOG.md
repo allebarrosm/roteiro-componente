@@ -20,10 +20,11 @@
   (BackOffice).
 - Marcadores arrastáveis ("Alterar coordenadas") nunca são agrupados; pontos
   isolados ficam por cima dos grupos.
-- Numa área com vários tipos de ícone, o tipo com mais clientes fica
-  exatamente sobre um cliente real (e por cima); os outros ficam ao lado, a
-  `iconSpacing` (12 px, antes 26 px em anel). Grupos do litoral não aparecem
-  mais no mar.
+- Todo ícone de grupo fica sobre um cliente real do próprio tipo (o mais
+  perto da semente que fique a `iconSpacing`, 20 px, dos ícones já
+  colocados), nunca numa posição calculada. Antes os tipos ficavam num anel
+  de 26 px em volta da semente e, no litoral, caíam no mar. O tipo com mais
+  clientes fica por cima.
 - `zoomToFit` ignora pontos muito distantes do conjunto
   (`RoteiroMarkerClusterer.withoutOutliers`), como atendimentos gravados com o
   GPS padrão do emulador (Califórnia); eles continuam no mapa.

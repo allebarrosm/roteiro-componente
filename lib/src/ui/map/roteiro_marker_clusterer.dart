@@ -22,12 +22,12 @@ class RoteiroCluster {
   /// por cima dos demais tipos, que ficam ao lado dele.
   final bool primary;
 
-  /// Membro mais próximo do centro do grupo; dá ícone (e id) ao marcador.
+  /// Cliente real onde o ícone do grupo é desenhado; dá ícone (e id) ao
+  /// marcador.
   final Marker representative;
   final List<Marker> members;
 
-  /// Onde o marcador do grupo é desenhado. O tipo principal fica sobre um
-  /// cliente real; os demais tipos da área ficam logo ao lado.
+  /// Onde o marcador do grupo é desenhado: a posição de [representative].
   final LatLng position;
 
   int get count => members.length;
@@ -79,7 +79,7 @@ class RoteiroMarkerClusterer {
     this.maxClusterZoom = 15,
     this.minClusterSize = 2,
     this.maxIconsPerCell = 3,
-    this.iconSpacing = 12,
+    this.iconSpacing = 20,
   });
 
   /// Raio do agrupamento, em pixels de tela: pontos a até essa distância de
@@ -96,9 +96,9 @@ class RoteiroMarkerClusterer {
   /// Máximo de tipos de ícone exibidos por célula com o mapa afastado.
   final int maxIconsPerCell;
 
-  /// Deslocamento, em pixels de tela, dos tipos secundários de uma área em
-  /// relação ao principal (que fica sobre o cliente real). Pequeno de
-  /// propósito: no litoral um deslocamento maior jogava o ícone no mar.
+  /// Distância mínima, em pixels de tela, entre os ícones de uma mesma área.
+  /// Cada ícone fica sobre um cliente real do seu tipo; esta distância só
+  /// escolhe, entre eles, um que não encoste nos ícones já colocados.
   final double iconSpacing;
 
   RoteiroClusterResult cluster(
@@ -162,26 +162,26 @@ class RoteiroMarkerClusterer {
       final origin = pixels[seed];
       final bx = (origin.dx / cellSize).floor();
       final by = (origin.dy / cellSize).floor();
-      final area = <Marker>[];
+      final area = <int>[];
       for (var x = bx - 1; x <= bx + 1; x++) {
         for (var y = by - 1; y <= by + 1; y++) {
           for (final j in buckets[bucketOf(x, y)] ?? const <int>[]) {
             if (assigned[j]) continue;
             if ((pixels[j] - origin).distance > cellSize) continue;
             assigned[j] = true;
-            area.add(candidates[j]);
+            area.add(j);
           }
         }
       }
 
       if (area.length < minClusterSize) {
-        singles.addAll(area);
+        singles.addAll(area.map((j) => candidates[j]));
         continue;
       }
 
-      final byIcon = <int, List<Marker>>{};
-      for (final m in area) {
-        byIcon.putIfAbsent(iconKey(m.icon), () => <Marker>[]).add(m);
+      final byIcon = <int, List<int>>{};
+      for (final j in area) {
+        byIcon.putIfAbsent(iconKey(candidates[j].icon), () => <int>[]).add(j);
       }
       final cell = candidates[seed].markerId.value;
 
@@ -190,26 +190,29 @@ class RoteiroMarkerClusterer {
         ..sort((a, b) => b.value.length.compareTo(a.value.length));
       final shown = groups.take(maxIconsPerCell).toList();
 
-      // O tipo principal fica exatamente sobre a semente (um cliente real),
-      // então nunca cai fora da terra; os demais ficam à direita/esquerda.
-      // Sementes ficam a mais de [cellSize] px umas das outras, então grupos
-      // vizinhos não se sobrepõem.
+      // Cada ícone fica sobre um cliente real do próprio tipo (nunca num
+      // ponto calculado, que no litoral caía no mar): o mais perto da semente
+      // que não encoste nos ícones já colocados (a [iconSpacing] px). Se não
+      // houver, fica no mais perto mesmo (por baixo do principal).
+      final used = <Offset>[];
       for (var i = 0; i < shown.length; i++) {
-        final members = shown[i].value;
-        final primary = i == 0;
-        final position = primary
-            ? candidates[seed].position
-            : _unproject(
-                (origin + Offset(i == 1 ? iconSpacing : -iconSpacing, 0)) /
-                    worldSize,
-              );
+        final indexes = [...shown[i].value]..sort(
+            (a, b) => (pixels[a] - origin)
+                .distanceSquared
+                .compareTo((pixels[b] - origin).distanceSquared),
+          );
+        final anchor = indexes.firstWhere(
+          (j) => used.every((u) => (pixels[j] - u).distance >= iconSpacing),
+          orElse: () => indexes.first,
+        );
+        used.add(pixels[anchor]);
+        final members = [for (final j in indexes) candidates[j]];
         clusters.add(
           RoteiroCluster(
             id: 'roteiro_cluster_${z}_${cell}_${shown[i].key}',
-            representative: _nearestToCenter(members),
+            representative: candidates[anchor],
             members: members,
-            position: position,
-            primary: primary,
+            primary: i == 0,
           ),
         );
       }
@@ -234,30 +237,6 @@ class RoteiroMarkerClusterer {
       );
     }
     return value.hashCode;
-  }
-
-  static Marker _nearestToCenter(List<Marker> members) {
-    var lat = 0.0;
-    var lng = 0.0;
-    for (final m in members) {
-      lat += m.position.latitude;
-      lng += m.position.longitude;
-    }
-    lat /= members.length;
-    lng /= members.length;
-
-    var best = members.first;
-    var bestDistance = double.infinity;
-    for (final m in members) {
-      final dLat = m.position.latitude - lat;
-      final dLng = m.position.longitude - lng;
-      final distance = dLat * dLat + dLng * dLng;
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = m;
-      }
-    }
-    return best;
   }
 
   /// Pontos para enquadrar a câmera, sem os muito distantes do conjunto.
@@ -349,13 +328,6 @@ class RoteiroMarkerClusterer {
       return p.longitude >= sw.longitude && p.longitude <= ne.longitude;
     }
     return p.longitude >= sw.longitude || p.longitude <= ne.longitude;
-  }
-
-  static LatLng _unproject(Offset p) {
-    final lng = p.dx * 360 - 180;
-    final m = (0.5 - p.dy) * 2 * math.pi;
-    final lat = (2 * math.atan(math.exp(m)) - math.pi / 2) * 180 / math.pi;
-    return LatLng(lat, lng);
   }
 
   /// Web Mercator normalizado (0..1), igual ao usado pelo Google Maps.
