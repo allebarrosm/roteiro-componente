@@ -20,6 +20,13 @@
   (BackOffice).
 - Marcadores arrastáveis ("Alterar coordenadas") nunca são agrupados; pontos
   isolados ficam por cima dos grupos.
+- Numa área com vários tipos de ícone, o tipo com mais clientes fica
+  exatamente sobre um cliente real (e por cima); os outros ficam ao lado, a
+  `iconSpacing` (12 px, antes 26 px em anel). Grupos do litoral não aparecem
+  mais no mar.
+- `zoomToFit` ignora pontos muito distantes do conjunto
+  (`RoteiroMarkerClusterer.withoutOutliers`), como atendimentos gravados com o
+  GPS padrão do emulador (Califórnia); eles continuam no mapa.
 - Example carrega `example/assets/dev/backoffice_sample.tsv` (fora do git)
   com 258 clientes reais e agendamentos variados.
 

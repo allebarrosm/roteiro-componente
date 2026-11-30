@@ -13,17 +13,21 @@ class RoteiroCluster {
     required this.representative,
     required this.members,
     LatLng? position,
+    this.primary = true,
   }) : position = position ?? representative.position;
 
   final String id;
+
+  /// Tipo com mais clientes da área: fica exatamente sobre um cliente real e
+  /// por cima dos demais tipos, que ficam ao lado dele.
+  final bool primary;
 
   /// Membro mais próximo do centro do grupo; dá ícone (e id) ao marcador.
   final Marker representative;
   final List<Marker> members;
 
-  /// Onde o marcador do grupo é desenhado. Quando a área tem mais de um tipo
-  /// de ícone, os grupos ficam lado a lado em volta do centro da área para
-  /// não se sobreporem.
+  /// Onde o marcador do grupo é desenhado. O tipo principal fica sobre um
+  /// cliente real; os demais tipos da área ficam logo ao lado.
   final LatLng position;
 
   int get count => members.length;
@@ -75,7 +79,7 @@ class RoteiroMarkerClusterer {
     this.maxClusterZoom = 15,
     this.minClusterSize = 2,
     this.maxIconsPerCell = 3,
-    this.iconSpacing = 26,
+    this.iconSpacing = 12,
   });
 
   /// Raio do agrupamento, em pixels de tela: pontos a até essa distância de
@@ -92,7 +96,9 @@ class RoteiroMarkerClusterer {
   /// Máximo de tipos de ícone exibidos por célula com o mapa afastado.
   final int maxIconsPerCell;
 
-  /// Distância, em pixels de tela, entre os ícones de uma mesma célula.
+  /// Deslocamento, em pixels de tela, dos tipos secundários de uma área em
+  /// relação ao principal (que fica sobre o cliente real). Pequeno de
+  /// propósito: no litoral um deslocamento maior jogava o ícone no mar.
   final double iconSpacing;
 
   RoteiroClusterResult cluster(
@@ -184,23 +190,26 @@ class RoteiroMarkerClusterer {
         ..sort((a, b) => b.value.length.compareTo(a.value.length));
       final shown = groups.take(maxIconsPerCell).toList();
 
-      // Os ícones ficam em volta da semente (um cliente real). Sementes ficam
-      // a mais de [cellSize] px umas das outras, então grupos vizinhos não se
-      // sobrepõem.
+      // O tipo principal fica exatamente sobre a semente (um cliente real),
+      // então nunca cai fora da terra; os demais ficam à direita/esquerda.
+      // Sementes ficam a mais de [cellSize] px umas das outras, então grupos
+      // vizinhos não se sobrepõem.
       for (var i = 0; i < shown.length; i++) {
         final members = shown[i].value;
-        var offset = Offset.zero;
-        if (shown.length > 1) {
-          final angle = -math.pi / 2 + 2 * math.pi * i / shown.length;
-          offset = Offset(math.cos(angle), math.sin(angle)) * iconSpacing;
-        }
-        final position = _unproject((origin + offset) / worldSize);
+        final primary = i == 0;
+        final position = primary
+            ? candidates[seed].position
+            : _unproject(
+                (origin + Offset(i == 1 ? iconSpacing : -iconSpacing, 0)) /
+                    worldSize,
+              );
         clusters.add(
           RoteiroCluster(
             id: 'roteiro_cluster_${z}_${cell}_${shown[i].key}',
             representative: _nearestToCenter(members),
             members: members,
             position: position,
+            primary: primary,
           ),
         );
       }
@@ -249,6 +258,55 @@ class RoteiroMarkerClusterer {
       }
     }
     return best;
+  }
+
+  /// Pontos para enquadrar a câmera, sem os muito distantes do conjunto.
+  ///
+  /// Ex.: atendimentos gravados no emulador Android (Califórnia) no meio de
+  /// clientes no Brasil faziam o mapa abrir mostrando dois continentes. Um
+  /// ponto fica de fora quando está a mais de `max(minOutlierKm, 4 × distância
+  /// mediana)` do centro (mediana de lat/lng). Os pontos continuam no mapa;
+  /// só não entram no enquadramento. Se sobrar metade ou menos, nada é
+  /// descartado.
+  static List<LatLng> withoutOutliers(
+    List<LatLng> points, {
+    double minOutlierKm = 2000,
+  }) {
+    if (points.length < 3) return points;
+
+    double median(List<double> values) {
+      final sorted = [...values]..sort();
+      final mid = sorted.length ~/ 2;
+      return sorted.length.isOdd
+          ? sorted[mid]
+          : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    final center = LatLng(
+      median([for (final p in points) p.latitude]),
+      median([for (final p in points) p.longitude]),
+    );
+    final distances = [for (final p in points) distanceKm(center, p)];
+    final limit = math.max(minOutlierKm, 4 * median(distances));
+
+    final kept = [
+      for (var i = 0; i < points.length; i++)
+        if (distances[i] <= limit) points[i],
+    ];
+    return kept.length * 2 > points.length ? kept : points;
+  }
+
+  /// Distância em km pela fórmula de haversine.
+  static double distanceKm(LatLng a, LatLng b) {
+    const earthRadiusKm = 6371.0;
+    double rad(double deg) => deg * math.pi / 180;
+    final dLat = rad(b.latitude - a.latitude);
+    final dLng = rad(b.longitude - a.longitude);
+    final h = math.pow(math.sin(dLat / 2), 2) +
+        math.cos(rad(a.latitude)) *
+            math.cos(rad(b.latitude)) *
+            math.pow(math.sin(dLng / 2), 2);
+    return 2 * earthRadiusKm * math.asin(math.min(1.0, math.sqrt(h)));
   }
 
   /// Aumenta o retângulo em [factor] de cada lado, para que pontos logo fora

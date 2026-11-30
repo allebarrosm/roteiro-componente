@@ -98,6 +98,40 @@ void main() {
     expect(result.clusters.map((c) => c.count), [5, 4, 3]);
     final positions = result.clusters.map((c) => c.position).toSet();
     expect(positions, hasLength(3), reason: 'ícones não se sobrepõem');
+
+    // O tipo com mais clientes fica sobre um cliente real (não cai no mar).
+    final primary = result.clusters.first;
+    expect(primary.primary, isTrue);
+    expect(
+      markers.map((m) => m.position),
+      contains(primary.position),
+    );
+    expect(result.clusters.skip(1).every((c) => !c.primary), isTrue);
+  });
+
+  test('enquadramento ignora ponto muito distante (GPS do emulador)', () {
+    final brasil = [
+      for (var i = 0; i < 20; i++) LatLng(-23.5 + i * 0.3, -46.6 + i * 0.2),
+    ];
+    const mountainView = LatLng(37.42, -122.08);
+
+    final kept = RoteiroMarkerClusterer.withoutOutliers(
+      [...brasil, mountainView],
+    );
+
+    expect(kept, hasLength(20));
+    expect(kept, isNot(contains(mountainView)));
+  });
+
+  test('enquadramento mantém clientes espalhados pelo país', () {
+    const pontos = [
+      LatLng(-23.55, -46.63), // São Paulo
+      LatLng(-3.10, -60.02), // Manaus
+      LatLng(-30.03, -51.23), // Porto Alegre
+      LatLng(-8.05, -34.88), // Recife
+    ];
+
+    expect(RoteiroMarkerClusterer.withoutOutliers(pontos), pontos);
   });
 
   test('cliente sozinho na área aparece individualmente', () {

@@ -14,21 +14,51 @@ class OsrmRouteService implements RouteService {
     this.baseUrl = 'https://router.project-osrm.org',
     this.timeout = const Duration(seconds: 10),
     http.Client? client,
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? _sharedClient;
 
   final String baseUrl;
   final Duration timeout;
   final http.Client _client;
 
+  /// Um único cliente HTTP para todas as instâncias sem `client` injetado:
+  /// os apps criam um serviço por cálculo, e cada `http.Client()` novo abria
+  /// conexões que nunca eram fechadas nem reaproveitadas.
+  static final http.Client _sharedClient = http.Client();
+
+  /// Rotas já calculadas nesta sessão, por servidor + sequência de pontos.
+  /// Trocar filtro de dia/periodicidade ou editar um cliente recalcula só os
+  /// grupos cujos pontos mudaram.
+  static final Map<String, Future<List<GeoPoint>>> _cache =
+      <String, Future<List<GeoPoint>>>{};
+  static const int _maxCacheEntries = 300;
+
   @override
-  Future<List<GeoPoint>> route(List<GeoPoint> waypoints) async {
-    if (waypoints.length < 2) return const [];
+  Future<List<GeoPoint>> route(List<GeoPoint> waypoints) {
+    if (waypoints.length < 2) return Future.value(const []);
 
+    final coordinates = waypoints
+        .map((point) => '${point.longitude},${point.latitude}')
+        .join(';');
+    final key = '$baseUrl|$coordinates';
+
+    final cached = _cache.remove(key);
+    if (cached != null) {
+      _cache[key] = cached; // mais recente vai para o fim
+      return cached;
+    }
+
+    final future = _fetch(coordinates);
+    _cache[key] = future;
+    if (_cache.length > _maxCacheEntries) _cache.remove(_cache.keys.first);
+    // Falha (lista vazia) não fica no cache: tenta de novo na próxima vez.
+    future.then((points) {
+      if (points.isEmpty && identical(_cache[key], future)) _cache.remove(key);
+    });
+    return future;
+  }
+
+  Future<List<GeoPoint>> _fetch(String coordinates) async {
     try {
-      final coordinates = waypoints
-          .map((point) => '${point.longitude},${point.latitude}')
-          .join(';');
-
       final uri = Uri.parse(
         '$baseUrl/route/v1/driving/$coordinates'
         '?overview=simplified&geometries=geojson&steps=false',

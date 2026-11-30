@@ -156,14 +156,16 @@ abstract class RoteiroMapControllerBase with Store {
     final clusterMarkers = result.clusters.map(
       (cluster) => cluster.representative.copyWith(
         positionParam: cluster.position,
+        // Tipo principal por cima dos vizinhos da mesma área.
+        zIndexIntParam:
+            cluster.representative.zIndexInt + (cluster.primary ? 1 : 0),
         draggableParam: false,
         consumeTapEventsParam: true,
         onTapParam: () => zoomToCluster(cluster),
       ),
     );
     final singles = result.singles.map(
-      // ignore: deprecated_member_use
-      (marker) => marker.copyWith(zIndexParam: marker.zIndex + 1),
+      (marker) => marker.copyWith(zIndexIntParam: marker.zIndexInt + 2),
     );
 
     if (request != _updateRequest || _disposed || !clustering) return;
@@ -233,7 +235,13 @@ abstract class RoteiroMapControllerBase with Store {
     final controller = _mapController;
     if (controller == null || markers.isEmpty || _disposed) return;
 
-    final bounds = _boundsOf(markers);
+    // Pontos muito distantes do conjunto (ex.: GPS do emulador) não puxam o
+    // enquadramento; continuam no mapa.
+    final bounds = _boundsOf(
+      RoteiroMarkerClusterer.withoutOutliers(
+        [for (final marker in markers) marker.position],
+      ),
+    );
     if (bounds == null) return;
 
     try {
@@ -286,15 +294,15 @@ abstract class RoteiroMapControllerBase with Store {
     streetView = null;
   }
 
-  LatLngBounds? _boundsOf(Set<Marker> markers) {
+  LatLngBounds? _boundsOf(Iterable<LatLng> positions) {
     var minLat = double.infinity;
     var maxLat = -double.infinity;
     var minLng = double.infinity;
     var maxLng = -double.infinity;
 
-    for (final marker in markers) {
-      final lat = marker.position.latitude;
-      final lng = marker.position.longitude;
+    for (final position in positions) {
+      final lat = position.latitude;
+      final lng = position.longitude;
       if (lat < minLat) minLat = lat;
       if (lat > maxLat) maxLat = lat;
       if (lng < minLng) minLng = lng;
