@@ -41,8 +41,7 @@ class RoteiroVisitChange {
   final int visitOrder;
   final DateTime? dateBase;
 
-  bool get isValid =>
-      day != null && periodicity != null && visitOrder > 0;
+  bool get isValid => day != null && periodicity != null && visitOrder > 0;
 
   /// Aplica a alteração no cliente, mantendo os demais campos.
   RoteiroClient apply() {

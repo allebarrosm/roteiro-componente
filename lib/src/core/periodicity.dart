@@ -53,7 +53,8 @@ extension PeriodicityFilterConversion on PeriodicityFilter {
   /// Periodicidade "de domínio" equivalente ao filtro.
   Periodicity get periodicity => switch (this) {
         PeriodicityFilter.weekly => Periodicity.weekly,
-        PeriodicityFilter.firstWeek || PeriodicityFilter.lastWeek =>
+        PeriodicityFilter.firstWeek ||
+        PeriodicityFilter.lastWeek =>
           Periodicity.fortnightly,
         PeriodicityFilter.days21 => Periodicity.days21,
         PeriodicityFilter.monthly => Periodicity.monthly,

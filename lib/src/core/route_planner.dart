@@ -56,13 +56,9 @@ class RoutePlanner {
 
       if (dayClients.length < 2) continue;
 
-      final firstWeek = dayClients
-          .where((client) => client.firstWeek)
-          .toList()
+      final firstWeek = dayClients.where((client) => client.firstWeek).toList()
         ..sort(compareClients);
-      final lastWeek = dayClients
-          .where((client) => !client.firstWeek)
-          .toList()
+      final lastWeek = dayClients.where((client) => !client.firstWeek).toList()
         ..sort(compareClients);
 
       if (firstWeek.length > 1 && lastWeek.length > 1) {
@@ -92,9 +88,8 @@ class RoutePlanner {
           _RouteGroup(
             day: day,
             firstWeek: firstWeek.length >= lastWeek.length,
-            waypoints: all
-                .map((client) => client.coordinate!)
-                .toList(growable: false),
+            waypoints:
+                all.map((client) => client.coordinate!).toList(growable: false),
           ),
         );
       }

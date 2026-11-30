@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:roteiro/roteiro.dart';
 
-const String _googleMapsApiKey =
-    String.fromEnvironment('GOOGLE_MAPS_API_KEY');
+const String _googleMapsApiKey = String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 
 void main() {
   runApp(const RoteiroExampleApp());
@@ -64,8 +64,12 @@ class _RoteiroDemoPageState extends State<RoteiroDemoPage> {
       },
     );
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_store.setClients(_mockClients()));
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final sample = await _loadSampleClients();
+      if (sample.isNotEmpty) _store.showRoute = false;
+      unawaited(
+        _store.setClients(sample.isNotEmpty ? sample : _mockClients()),
+      );
     });
   }
 
@@ -86,9 +90,7 @@ class _RoteiroDemoPageState extends State<RoteiroDemoPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          saved
-              ? 'Visita atualizada.'
-              : 'Não foi possível atualizar a visita.',
+          saved ? 'Visita atualizada.' : 'Não foi possível atualizar a visita.',
         ),
       ),
     );
@@ -263,6 +265,76 @@ RoteiroClient _client({
     dateBase: dateBase ?? DateTime(2026, 11, 10),
     lastPurchase: DateTime(2026, 10, 28),
   );
+}
+
+Future<List<RoteiroClient>> _loadSampleClients() async {
+  final String raw;
+  try {
+    raw = await rootBundle.loadString('assets/dev/backoffice_sample.tsv');
+  } catch (_) {
+    return const [];
+  }
+
+  const days = [
+    VisityDay.monday,
+    VisityDay.tuesday,
+    VisityDay.wednesday,
+    VisityDay.thursday,
+    VisityDay.friday,
+    VisityDay.saturday,
+  ];
+  // (periodicidade, primeira quinzena)
+  const periodicities = [
+    (Periodicity.weekly, true),
+    (Periodicity.fortnightly, true),
+    (Periodicity.fortnightly, false),
+    (Periodicity.monthly, true),
+    (Periodicity.days21, true),
+  ];
+  final monday = DateTime(2026, 10, 12);
+  final order = <VisityDay, int>{};
+
+  final result = <RoteiroClient>[];
+  final lines = raw.split('\n').where((l) => l.trim().isNotEmpty).toList();
+  for (var i = 0; i < lines.length; i++) {
+    final cols = lines[i].split('\t');
+    if (cols.length < 5) continue;
+    final code = cols[0].trim();
+
+    VisityDay? day;
+    Periodicity? periodicity;
+    var firstWeek = false;
+    if (code == '17792') {
+      day = VisityDay.tuesday;
+      periodicity = Periodicity.weekly;
+      firstWeek = true;
+    } else if (i % 5 < 3) {
+      day = days[(i ~/ 3) % days.length];
+      (periodicity, firstWeek) = periodicities[(i ~/ 7) % periodicities.length];
+    }
+
+    final dayIndex = day == null ? -1 : days.indexOf(day);
+    final visitOrder = day == null ? 0 : (order[day] = (order[day] ?? 0) + 1);
+
+    result.add(
+      RoteiroClient(
+        personCode: code,
+        name: cols[1],
+        fantasy: cols[1],
+        municipality: cols[2],
+        representativeName: 'Representante teste',
+        day: day,
+        periodicity: periodicity,
+        firstWeek: firstWeek,
+        visitOrder: visitOrder,
+        scheduled: day != null,
+        dateBase: dayIndex < 0 ? null : monday.add(Duration(days: dayIndex)),
+        lat: double.tryParse(cols[3]),
+        lon: double.tryParse(cols[4]),
+      ),
+    );
+  }
+  return result;
 }
 
 List<RoteiroClient> _mockClients() {

@@ -32,9 +32,8 @@ class RoteiroRoutePolylineBuilder {
           color: (route.firstWeek ? route.day.color2 : route.day.color)
               .withValues(alpha: opacity),
           width: width,
-          patterns: preview
-              ? [PatternItem.dash(18), PatternItem.gap(10)]
-              : const [],
+          patterns:
+              preview ? [PatternItem.dash(18), PatternItem.gap(10)] : const [],
         ),
     };
   }

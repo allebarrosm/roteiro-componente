@@ -5,22 +5,26 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 /// Grupo de marcadores próximos que usam o mesmo ícone.
 ///
-/// No mapa ele aparece como um único ponto real do grupo ([representative]),
-/// com o mesmo ícone dos clientes, sem contador.
+/// No mapa ele aparece como um único marcador com o ícone dos clientes, sem
+/// contador. O toque aproxima até abrir o grupo.
 class RoteiroCluster {
   RoteiroCluster({
     required this.id,
     required this.representative,
     required this.members,
-  });
+    LatLng? position,
+  }) : position = position ?? representative.position;
 
   final String id;
 
-  /// Membro mais próximo do centro do grupo; dá posição e ícone ao marcador.
+  /// Membro mais próximo do centro do grupo; dá ícone (e id) ao marcador.
   final Marker representative;
   final List<Marker> members;
 
-  LatLng get position => representative.position;
+  /// Onde o marcador do grupo é desenhado. Quando a área tem mais de um tipo
+  /// de ícone, os grupos ficam lado a lado em volta do centro da área para
+  /// não se sobreporem.
+  final LatLng position;
 
   int get count => members.length;
 
@@ -54,13 +58,14 @@ class RoteiroClusterResult {
   final List<RoteiroCluster> clusters;
 }
 
-/// Agrupamento em grade por zoom e ícone + recorte pela área visível.
+/// Agrupamento por distância (por zoom) e ícone + recorte pela área visível.
 ///
 /// Mesma ideia de mapas de tráfego em tempo real: só o que está na tela (mais
 /// uma margem) é enviado ao mapa e, com o mapa afastado, pontos próximos que
-/// usam o mesmo ícone (mesmo dia/periodicidade) aparecem uma vez só. Ícones
-/// diferentes na mesma área continuam visíveis. A partir de [maxClusterZoom]
-/// todos os pontos visíveis aparecem individualmente.
+/// usam o mesmo ícone (mesmo dia/periodicidade) aparecem uma vez só. Cada
+/// área mostra no máximo [maxIconsPerCell] tipos de ícone (os com mais
+/// clientes), lado a lado; os demais aparecem ao aproximar. A partir de
+/// [maxClusterZoom] todos os pontos visíveis aparecem individualmente.
 ///
 /// É Dart puro e síncrono: o custo é O(n) sobre a lista em memória, que é
 /// desprezível perto do custo de criar milhares de marcadores no mapa.
@@ -69,16 +74,26 @@ class RoteiroMarkerClusterer {
     this.cellSize = 80,
     this.maxClusterZoom = 15,
     this.minClusterSize = 2,
+    this.maxIconsPerCell = 3,
+    this.iconSpacing = 26,
   });
 
-  /// Tamanho da célula da grade, em pixels de tela.
+  /// Raio do agrupamento, em pixels de tela: pontos a até essa distância de
+  /// um ponto-semente entram no mesmo grupo.
   final double cellSize;
 
   /// Zoom a partir do qual nada é agrupado.
   final double maxClusterZoom;
 
-  /// Quantidade mínima de pontos numa célula para virar grupo.
+  /// Quantidade mínima de pontos numa célula para virar grupo. Abaixo disso
+  /// os pontos aparecem individualmente, com título.
   final int minClusterSize;
+
+  /// Máximo de tipos de ícone exibidos por célula com o mapa afastado.
+  final int maxIconsPerCell;
+
+  /// Distância, em pixels de tela, entre os ícones de uma mesma célula.
+  final double iconSpacing;
 
   RoteiroClusterResult cluster(
     Iterable<Marker> markers, {
@@ -93,39 +108,123 @@ class RoteiroMarkerClusterer {
       return RoteiroClusterResult(singles: inView, clusters: const []);
     }
 
+    // Marcador arrastável (ex.: "Alterar coordenadas") nunca é escondido.
+    final singles = <Marker>[];
+
     // Zoom inteiro deixa as células estáveis durante pequenos ajustes.
     final z = zoom.floor().clamp(0, 30);
     final worldSize = 256.0 * math.pow(2, z);
 
-    // Chave = célula + ícone. Os ícones vêm do cache do RoteiroMarkerFactory,
-    // então clientes do mesmo dia/periodicidade compartilham a mesma instância.
-    final groups = <String, List<Marker>>{};
-    final cellsPerRow = (worldSize / cellSize).ceil() + 1;
+    // Agrupamento por distância (raio = [cellSize] px): cada ponto ainda livre
+    // vira "semente" e absorve os vizinhos dentro do raio. Diferente de uma
+    // grade fixa, uma cidade na divisa de duas células não vira dois grupos.
+    final candidates = <Marker>[];
     for (final marker in inView) {
-      final point = _project(marker.position);
-      final cx = (point.dx * worldSize / cellSize).floor();
-      final cy = (point.dy * worldSize / cellSize).floor();
-      final key = '${cy * cellsPerRow + cx}_${identityHashCode(marker.icon)}';
-      groups.putIfAbsent(key, () => <Marker>[]).add(marker);
+      if (marker.draggable) {
+        singles.add(marker);
+      } else {
+        candidates.add(marker);
+      }
+    }
+    final pixels = [
+      for (final m in candidates) _project(m.position) * worldSize,
+    ];
+    // Ordem estável (norte -> sul, oeste -> leste) para os grupos não mudarem
+    // a cada recálculo.
+    final order = List<int>.generate(candidates.length, (i) => i)
+      ..sort((a, b) {
+        final dy = pixels[a].dy.compareTo(pixels[b].dy);
+        return dy != 0 ? dy : pixels[a].dx.compareTo(pixels[b].dx);
+      });
+
+    int bucketOf(int bx, int by) => by * 1000003 + bx;
+    final buckets = <int, List<int>>{};
+    for (var i = 0; i < candidates.length; i++) {
+      final p = pixels[i];
+      buckets
+          .putIfAbsent(
+            bucketOf((p.dx / cellSize).floor(), (p.dy / cellSize).floor()),
+            () => <int>[],
+          )
+          .add(i);
     }
 
-    final singles = <Marker>[];
+    final assigned = List<bool>.filled(candidates.length, false);
     final clusters = <RoteiroCluster>[];
-    groups.forEach((key, members) {
-      if (members.length < minClusterSize) {
-        singles.addAll(members);
-        return;
+    for (final seed in order) {
+      if (assigned[seed]) continue;
+      final origin = pixels[seed];
+      final bx = (origin.dx / cellSize).floor();
+      final by = (origin.dy / cellSize).floor();
+      final area = <Marker>[];
+      for (var x = bx - 1; x <= bx + 1; x++) {
+        for (var y = by - 1; y <= by + 1; y++) {
+          for (final j in buckets[bucketOf(x, y)] ?? const <int>[]) {
+            if (assigned[j]) continue;
+            if ((pixels[j] - origin).distance > cellSize) continue;
+            assigned[j] = true;
+            area.add(candidates[j]);
+          }
+        }
       }
-      clusters.add(
-        RoteiroCluster(
-          id: 'roteiro_cluster_${z}_$key',
-          representative: _nearestToCenter(members),
-          members: members,
-        ),
-      );
-    });
+
+      if (area.length < minClusterSize) {
+        singles.addAll(area);
+        continue;
+      }
+
+      final byIcon = <int, List<Marker>>{};
+      for (final m in area) {
+        byIcon.putIfAbsent(iconKey(m.icon), () => <Marker>[]).add(m);
+      }
+      final cell = candidates[seed].markerId.value;
+
+      // Tipos com mais clientes primeiro; os demais só ao aproximar.
+      final groups = byIcon.entries.toList()
+        ..sort((a, b) => b.value.length.compareTo(a.value.length));
+      final shown = groups.take(maxIconsPerCell).toList();
+
+      // Os ícones ficam em volta da semente (um cliente real). Sementes ficam
+      // a mais de [cellSize] px umas das outras, então grupos vizinhos não se
+      // sobrepõem.
+      for (var i = 0; i < shown.length; i++) {
+        final members = shown[i].value;
+        var offset = Offset.zero;
+        if (shown.length > 1) {
+          final angle = -math.pi / 2 + 2 * math.pi * i / shown.length;
+          offset = Offset(math.cos(angle), math.sin(angle)) * iconSpacing;
+        }
+        final position = _unproject((origin + offset) / worldSize);
+        clusters.add(
+          RoteiroCluster(
+            id: 'roteiro_cluster_${z}_${cell}_${shown[i].key}',
+            representative: _nearestToCenter(members),
+            members: members,
+            position: position,
+          ),
+        );
+      }
+    }
 
     return RoteiroClusterResult(singles: singles, clusters: clusters);
+  }
+
+  static final Expando<int> _iconKeys = Expando<int>('roteiroIconKey');
+
+  /// Identifica o ícone pelo conteúdo (`toJson`: asset, tamanho ou bytes).
+  /// Calculado uma vez por instância de [BitmapDescriptor].
+  static int iconKey(BitmapDescriptor icon) =>
+      _iconKeys[icon] ??= _deepHash(icon.toJson());
+
+  static int _deepHash(Object? value) {
+    if (value is List) return Object.hashAll(value.map(_deepHash));
+    if (value is Map) {
+      return Object.hashAllUnordered(
+        value.entries
+            .map((e) => Object.hash(_deepHash(e.key), _deepHash(e.value))),
+      );
+    }
+    return value.hashCode;
   }
 
   static Marker _nearestToCenter(List<Marker> members) {
@@ -192,6 +291,13 @@ class RoteiroMarkerClusterer {
       return p.longitude >= sw.longitude && p.longitude <= ne.longitude;
     }
     return p.longitude >= sw.longitude || p.longitude <= ne.longitude;
+  }
+
+  static LatLng _unproject(Offset p) {
+    final lng = p.dx * 360 - 180;
+    final m = (0.5 - p.dy) * 2 * math.pi;
+    final lat = (2 * math.atan(math.exp(m)) - math.pi / 2) * 180 / math.pi;
+    return LatLng(lat, lng);
   }
 
   /// Web Mercator normalizado (0..1), igual ao usado pelo Google Maps.

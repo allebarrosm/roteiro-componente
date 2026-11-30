@@ -52,6 +52,64 @@ void main() {
     expect(byIcon[_red]!.representative.markerId.value, 'r2');
   });
 
+  test('agrupa ícones iguais mesmo sendo instâncias diferentes', () {
+    // BackOffice cria um BitmapDescriptor novo por marcador.
+    BitmapDescriptor asset() => BitmapDescriptor.defaultMarkerWithHue(10);
+    final result = clusterer.cluster([
+      _m('x1', -23.5500, -46.6300, asset()),
+      _m('x2', -23.5501, -46.6301, asset()),
+      _m('x3', -23.5502, -46.6302, asset()),
+    ], zoom: 5);
+
+    expect(result.singles, isEmpty);
+    expect(result.clusters.single.count, 3);
+  });
+
+  test('marcador arrastável nunca é agrupado', () {
+    final result = clusterer.cluster([
+      _m('a', -23.5500, -46.6300),
+      _m('b', -23.5501, -46.6301),
+      Marker(
+        markerId: const MarkerId('drag'),
+        position: const LatLng(-23.5502, -46.6302),
+        icon: _red,
+        draggable: true,
+      ),
+    ], zoom: 5);
+
+    expect(result.singles.map((m) => m.markerId.value), ['drag']);
+    expect(result.clusters.single.count, 2);
+  });
+
+  test('no máximo 3 tipos de ícone por área, lado a lado', () {
+    final icons = [
+      for (var h = 0; h < 5; h++) BitmapDescriptor.defaultMarkerWithHue(h * 50),
+    ];
+    final markers = <Marker>[
+      // tipo 0 com 5 clientes, 1 com 4, 2 com 3, 3 com 2, 4 com 1
+      for (var t = 0; t < 5; t++)
+        for (var k = 0; k < 5 - t; k++)
+          _m('t${t}_$k', -23.55 + k * 1e-4, -46.63 + t * 1e-4, icons[t]),
+    ];
+
+    final result = clusterer.cluster(markers, zoom: 5);
+
+    expect(result.singles, isEmpty);
+    expect(result.clusters.map((c) => c.count), [5, 4, 3]);
+    final positions = result.clusters.map((c) => c.position).toSet();
+    expect(positions, hasLength(3), reason: 'ícones não se sobrepõem');
+  });
+
+  test('cliente sozinho na área aparece individualmente', () {
+    final result = clusterer.cluster([
+      _m('so', -23.55, -46.63),
+      _m('longe', -3.10, -60.02, _blue),
+    ], zoom: 5);
+
+    expect(result.clusters, isEmpty);
+    expect(result.singles, hasLength(2));
+  });
+
   test('abre todos os pontos a partir do zoom máximo de agrupamento', () {
     final result = clusterer.cluster(markers, zoom: 15);
 

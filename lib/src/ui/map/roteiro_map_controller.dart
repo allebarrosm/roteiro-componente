@@ -151,11 +151,19 @@ abstract class RoteiroMapControllerBase with Store {
 
     // O grupo usa um cliente real como marcador (mesmo ícone, sem contador);
     // o toque aproxima o mapa até abrir o grupo.
+    // Pontos isolados (ex.: o único agendado no meio de muitos sem
+    // agendamento) ficam por cima dos grupos.
     final clusterMarkers = result.clusters.map(
       (cluster) => cluster.representative.copyWith(
+        positionParam: cluster.position,
+        draggableParam: false,
         consumeTapEventsParam: true,
         onTapParam: () => zoomToCluster(cluster),
       ),
+    );
+    final singles = result.singles.map(
+      // ignore: deprecated_member_use
+      (marker) => marker.copyWith(zIndexParam: marker.zIndex + 1),
     );
 
     if (request != _updateRequest || _disposed || !clustering) return;
@@ -163,7 +171,7 @@ abstract class RoteiroMapControllerBase with Store {
     _individualKeys = {
       for (final marker in result.singles) _keyOf(marker.position),
     };
-    visibleMarkers = <Marker>{...result.singles, ...clusterMarkers};
+    visibleMarkers = <Marker>{...singles, ...clusterMarkers};
   }
 
   /// `true` quando há um marcador individual (não agrupado) nesse ponto.

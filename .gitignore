@@ -16,3 +16,7 @@ example/android/.gradle/
 .DS_Store
 .idea/
 example/.idea/
+
+# Dados reais de clientes usados só para teste local do example.
+example/assets/dev/*
+!example/assets/dev/.gitkeep

@@ -10,6 +10,18 @@
   Títulos flutuantes só para pontos abertos. Substitui o antigo "skip" por
   índice, que escondia pontos sem olhar a posição.
 - `RoteiroMapController` aceita `clusterer` e `viewportMargin`; `updatedMarkers()` agora retorna `Future<void>`.
+- Agrupamento por distância (raio `cellSize`) no lugar da grade fixa: uma
+  cidade na divisa de duas células não vira dois montes de ícones.
+- No máximo `maxIconsPerCell` (3) tipos de ícone por área, lado a lado
+  (`iconSpacing`), priorizando os tipos com mais clientes; cliente sozinho na
+  área aparece no lugar real, com título.
+- Ícones comparados pelo conteúdo (asset/bytes), não pela instância: agrupa
+  também quando o app cria um `BitmapDescriptor` novo por marcador
+  (BackOffice).
+- Marcadores arrastáveis ("Alterar coordenadas") nunca são agrupados; pontos
+  isolados ficam por cima dos grupos.
+- Example carrega `example/assets/dev/backoffice_sample.tsv` (fora do git)
+  com 258 clientes reais e agendamentos variados.
 
 ## 0.2.0
 

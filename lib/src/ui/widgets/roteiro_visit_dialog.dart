@@ -140,7 +140,8 @@ class _RoteiroVisitDialogState extends State<RoteiroVisitDialog> {
                   ),
                   iconColor: textColor,
                   trailing: _day == day
-                      ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
+                      ? Icon(Icons.check,
+                          color: Theme.of(context).colorScheme.primary)
                       : null,
                   onTap: () => Navigator.of(context).pop(day),
                 ),
@@ -176,7 +177,8 @@ class _RoteiroVisitDialogState extends State<RoteiroVisitDialog> {
                     style: TextStyle(color: textColor),
                   ),
                   trailing: _periodicity == periodicity
-                      ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
+                      ? Icon(Icons.check,
+                          color: Theme.of(context).colorScheme.primary)
                       : null,
                   onTap: () => Navigator.of(context).pop(periodicity),
                 ),

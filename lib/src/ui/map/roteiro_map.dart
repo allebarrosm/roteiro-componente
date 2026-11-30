@@ -149,17 +149,16 @@ class _RoteiroMapState extends State<RoteiroMap> {
     rootBundle
         .loadString('packages/roteiro/assets/map_style.txt')
         .then((style) {
-          if (!mounted) return;
-          widget.controller.setMapStyle(style);
-          // Mantido por compatibilidade com google_maps_flutter 2.14.
-          widget.controller.mapController
-              // ignore: deprecated_member_use
-              ?.setMapStyle(style)
-              .catchError((_) {});
-        })
-        .catchError((Object error) {
-          debugPrint('[roteiro] map_style não carregado: $error');
-        });
+      if (!mounted) return;
+      widget.controller.setMapStyle(style);
+      // Mantido por compatibilidade com google_maps_flutter 2.14.
+      widget.controller.mapController
+          // ignore: deprecated_member_use
+          ?.setMapStyle(style)
+          .catchError((_) {});
+    }).catchError((Object error) {
+      debugPrint('[roteiro] map_style não carregado: $error');
+    });
   }
 
   @override
