@@ -75,7 +75,9 @@ class _WebStreetViewState extends State<_WebStreetView> {
   void _applyPointerEvents(web.HTMLDivElement div) {
     final value = widget.request.showControls ? 'auto' : 'none';
     div.style.pointerEvents = value;
-    div.parentElement?.style.pointerEvents = value;
+    // O pai é o `<flt-platform-view>` que o Flutter Web cria em volta da view.
+    final parent = div.parentElement as web.HTMLElement?;
+    parent?.style.pointerEvents = value;
   }
 
   Future<void> _createPanorama(web.HTMLDivElement div) async {
