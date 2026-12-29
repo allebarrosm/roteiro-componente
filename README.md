@@ -315,8 +315,9 @@ final mapController = RoteiroMapController(
 ```
 
 Sem chave, o botão é liberado e o plugin nativo decide. Com chave, pontos sem
-cobertura retornam `RoteiroStreetViewResult.unavailable` e o mapa mostra
-"Street View indisponível para este ponto.".
+cobertura a até 200 m (`radius`) retornam `RoteiroStreetViewResult.unavailable`
+e o mapa mostra "Street View indisponível para este ponto.". Se a consulta
+falhar, o Street View tenta abrir no próprio ponto.
 
 No **Web** o panorama é o `StreetViewPanorama` da Maps JavaScript API; se ele não
 carregar, o fallback mostra a coordenada e o botão **Abrir no Google Maps**. Em **iOS**

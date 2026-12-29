@@ -31,6 +31,7 @@ void main() {
           expect(request.url.path, '/maps/api/streetview/metadata');
           expect(request.url.queryParameters['key'], 'test-key');
           expect(request.url.queryParameters['location'], '-8.05,-34.9');
+          expect(request.url.queryParameters['radius'], '200');
 
           return http.Response(
             jsonEncode(<String, Object?>{
@@ -68,37 +69,29 @@ void main() {
       expect(result.coordinate, isNull);
     });
 
-    test('REQUEST_DENIED fica indisponível', () async {
-      final service = GoogleStreetViewService(
-        apiKey: 'test-key',
-        client: MockClient(
-          (_) async => http.Response(
-            jsonEncode(<String, Object?>{'status': 'REQUEST_DENIED'}),
-            200,
-          ),
-        ),
-      );
+    // A consulta falhou: não se sabe se há panorama, então ele tenta abrir.
+    final failures = <String, Future<http.Response> Function()>{
+      'REQUEST_DENIED': () async =>
+          http.Response('{"status":"REQUEST_DENIED"}', 200),
+      'OVER_QUERY_LIMIT': () async =>
+          http.Response('{"status":"OVER_QUERY_LIMIT"}', 200),
+      'erro HTTP': () async => http.Response('erro', 500),
+      'JSON inválido': () async => http.Response('not-json', 200),
+      'sem conexão': () async => throw http.ClientException('offline'),
+    };
+    for (final failure in failures.entries) {
+      test('${failure.key} mantém disponível no próprio ponto', () async {
+        final service = GoogleStreetViewService(
+          apiKey: 'test-key',
+          client: MockClient((_) => failure.value()),
+        );
 
-      expect((await service.verify(coordinate)).available, isFalse);
-    });
+        final result = await service.verify(coordinate);
 
-    test('erro HTTP fica indisponível', () async {
-      final service = GoogleStreetViewService(
-        apiKey: 'test-key',
-        client: MockClient((_) async => http.Response('erro', 500)),
-      );
-
-      expect((await service.verify(coordinate)).available, isFalse);
-    });
-
-    test('JSON inválido fica indisponível', () async {
-      final service = GoogleStreetViewService(
-        apiKey: 'test-key',
-        client: MockClient((_) async => http.Response('not-json', 200)),
-      );
-
-      expect((await service.verify(coordinate)).available, isFalse);
-    });
+        expect(result.available, isTrue);
+        expect(result.coordinate, coordinate);
+      });
+    }
 
     test('sem chave não chama a API', () async {
       var calls = 0;

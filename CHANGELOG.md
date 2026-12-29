@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.5 — 2026-12-29
+
+- `GoogleStreetViewService` procura o panorama a até 200 m do ponto (`radius`);
+  antes valia o padrão da API, 50 m, e pinos longe da rua ficavam sem Street
+  View.
+- Falha na consulta (rede, cota, chave recusada) não vira mais "indisponível":
+  o Street View tenta abrir no próprio ponto. Só `ZERO_RESULTS` e `NOT_FOUND`
+  deixam indisponível.
+
 ## 0.2.4 — 2026-12-29
 
 Visual da tela de Roteiro do BackOffice no layout Web. As cores vêm do

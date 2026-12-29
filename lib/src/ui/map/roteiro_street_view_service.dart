@@ -37,20 +37,29 @@ class AlwaysAvailableStreetViewService implements RoteiroStreetViewService {
       RoteiroStreetViewResult(available: true, coordinate: coordinate);
 }
 
-/// Verificação usada pelo Gestão e BackOffice:
-/// `GET /maps/api/streetview/metadata?key=...&location=lat,lng`.
+/// Verificação na Street View Metadata API:
+/// `GET /maps/api/streetview/metadata?key=...&location=lat,lng&radius=...`.
 ///
-/// `status == OK` → disponível (usa `location.lat/lng`);
-/// qualquer outro status (`ZERO_RESULTS`, `REQUEST_DENIED`, etc.) → indisponível.
+/// - `OK`: disponível, no ponto do panorama mais próximo (`location`);
+/// - `ZERO_RESULTS` / `NOT_FOUND`: indisponível;
+/// - falha na consulta (rede, cota, chave recusada...): não diz se há
+///   panorama, então fica disponível no próprio ponto e o Street View tenta
+///   abrir, como em [AlwaysAvailableStreetViewService].
 class GoogleStreetViewService implements RoteiroStreetViewService {
   GoogleStreetViewService({
     required this.apiKey,
     http.Client? client,
     this.timeout = const Duration(seconds: 10),
+    this.radius = 200,
   }) : _client = client ?? http.Client();
 
   final String apiKey;
   final Duration timeout;
+
+  /// Distância máxima, em metros, entre o ponto e o panorama. O padrão da API
+  /// é 50 m, pouco para clientes cujo pino fica longe da rua.
+  final int radius;
+
   final http.Client _client;
 
   @override
@@ -59,6 +68,12 @@ class GoogleStreetViewService implements RoteiroStreetViewService {
       return RoteiroStreetViewResult.unavailable;
     }
 
+    // Sem resposta conclusiva (ou `OK` sem location): o próprio ponto.
+    final samePoint = RoteiroStreetViewResult(
+      available: true,
+      coordinate: coordinate,
+    );
+
     try {
       final uri = Uri.https(
         'maps.googleapis.com',
@@ -66,22 +81,21 @@ class GoogleStreetViewService implements RoteiroStreetViewService {
         <String, String>{
           'key': apiKey,
           'location': '${coordinate.latitude},${coordinate.longitude}',
+          'radius': '$radius',
         },
       );
 
       final response = await _client.get(uri).timeout(timeout);
-      if (response.statusCode != 200) {
-        return RoteiroStreetViewResult.unavailable;
-      }
+      if (response.statusCode != 200) return samePoint;
 
       final decoded = jsonDecode(response.body);
-      if (decoded is! Map) {
-        return RoteiroStreetViewResult.unavailable;
-      }
+      if (decoded is! Map) return samePoint;
 
-      if (decoded['status'] != 'OK') {
+      final status = decoded['status'];
+      if (status == 'ZERO_RESULTS' || status == 'NOT_FOUND') {
         return RoteiroStreetViewResult.unavailable;
       }
+      if (status != 'OK') return samePoint;
 
       final location = decoded['location'];
       if (location is Map) {
@@ -94,14 +108,9 @@ class GoogleStreetViewService implements RoteiroStreetViewService {
           );
         }
       }
-
-      // A API respondeu OK mas sem location: mantém o ponto selecionado.
-      return RoteiroStreetViewResult(
-        available: true,
-        coordinate: coordinate,
-      );
+      return samePoint;
     } catch (_) {
-      return RoteiroStreetViewResult.unavailable;
+      return samePoint;
     }
   }
 }
