@@ -173,20 +173,6 @@ class _WebStreetViewFallback extends StatelessWidget {
 
   final RoteiroStreetViewRequest request;
 
-  void _openGoogleMaps() {
-    final url = Uri.https(
-      'www.google.com',
-      '/maps/@',
-      <String, String>{
-        'api': '1',
-        'map_action': 'pano',
-        'viewpoint': '${request.latitude},${request.longitude}',
-      },
-    ).toString();
-
-    web.window.open(url, '_blank');
-  }
-
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
@@ -219,17 +205,6 @@ class _WebStreetViewFallback extends StatelessWidget {
                 style: TextStyle(color: Colors.white70),
               ),
               const SizedBox(height: 16),
-              FilledButton.tonalIcon(
-                onPressed: _openGoogleMaps,
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Abrir no Google Maps'),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '${request.latitude.toStringAsFixed(5)}, '
-                '${request.longitude.toStringAsFixed(5)}',
-                style: const TextStyle(color: Colors.white38, fontSize: 12),
-              ),
             ],
           ),
         ),
