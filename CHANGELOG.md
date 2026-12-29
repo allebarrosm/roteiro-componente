@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.6 — 2026-12-29
+
+- A miniatura do Street View no Web não captura mais os cliques: os links que
+  o Google desenha no rodapé do panorama (logo, "Ver no Google Maps",
+  "Informar um problema") abriam outra aba ao clicar na etiqueta "Street
+  View". Com `showControls: false` o panorama fica sem eventos de ponteiro e
+  o toque chega ao card, que abre o Street View do próprio mapa. Vale também
+  para o card de alterar coordenada do Atendimento.
+- O fallback do panorama não oferece mais link para o Google Maps.
+
 ## 0.2.5 — 2026-12-29
 
 - `GoogleStreetViewService` procura o panorama a até 200 m do ponto (`radius`);

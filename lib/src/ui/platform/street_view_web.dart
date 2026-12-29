@@ -38,6 +38,7 @@ class _WebStreetView extends StatefulWidget {
 class _WebStreetViewState extends State<_WebStreetView> {
   late final String _viewType;
   _StreetViewPanorama? _panorama;
+  web.HTMLDivElement? _container;
   bool _loading = true;
   bool _failed = false;
   bool _disposed = false;
@@ -49,6 +50,7 @@ class _WebStreetViewState extends State<_WebStreetView> {
 
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int viewId) {
       final div = web.document.createElement('div') as web.HTMLDivElement;
+      _container = div;
       div.style
         ..width = '100%'
         ..height = '100%'
@@ -65,7 +67,19 @@ class _WebStreetViewState extends State<_WebStreetView> {
     });
   }
 
+  /// Na miniatura (sem controles) o panorama é só uma foto: desliga os
+  /// eventos de ponteiro do HTML do Google. Sem isso, os links que o próprio
+  /// Google desenha no rodapé (logo, "Ver no Google Maps", "Informar um
+  /// problema") ficam atrás da etiqueta "Street View" e capturam o clique,
+  /// abrindo outra aba em vez de o toque chegar ao card.
+  void _applyPointerEvents(web.HTMLDivElement div) {
+    final value = widget.request.showControls ? 'auto' : 'none';
+    div.style.pointerEvents = value;
+    div.parentElement?.style.pointerEvents = value;
+  }
+
   Future<void> _createPanorama(web.HTMLDivElement div) async {
+    _applyPointerEvents(div);
     final options = _panoramaOptions(widget.request);
 
     // A Maps JS API pode ter acabado de ser carregada pelo mapa; tenta por
@@ -123,6 +137,11 @@ class _WebStreetViewState extends State<_WebStreetView> {
   @override
   void didUpdateWidget(covariant _WebStreetView oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.request.showControls != widget.request.showControls) {
+      final container = _container;
+      if (container != null) _applyPointerEvents(container);
+    }
 
     final panorama = _panorama;
     if (panorama == null) return;

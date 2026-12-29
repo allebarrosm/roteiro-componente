@@ -18,6 +18,10 @@ class RoteiroStreetViewRequest {
   /// `false` deixa só a foto — usado nas miniaturas pequenas (150x100), onde a
   /// UI do Google cobre quase toda a imagem. O Street View em tela cheia
   /// continua usando `true`.
+  ///
+  /// No Web, `false` também desliga os eventos de ponteiro do panorama: a
+  /// miniatura não navega nem abre links do Google, e o toque chega ao widget
+  /// que a contém.
   final bool showControls;
 }
 

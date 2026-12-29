@@ -2,7 +2,7 @@ name: roteiro
 description: >-
   Componente compartilhado de Roteiro (mapa, marcadores, títulos e rotas)
   para EASYMART, Gestão e BackOffice. Android e Web.
-version: 0.2.5
+version: 0.2.6
 publish_to: none
 
 environment:

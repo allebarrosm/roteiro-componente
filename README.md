@@ -320,7 +320,9 @@ e o mapa mostra "Street View indisponível para este ponto.". Se a consulta
 falhar, o Street View tenta abrir no próprio ponto.
 
 No **Web** o panorama é o `StreetViewPanorama` da Maps JavaScript API; se ele não
-carregar, o fallback mostra a coordenada e o botão **Abrir no Google Maps**. Em **iOS**
+carregar, o fallback mostra só um aviso. Nas miniaturas (`showControls: false`)
+o panorama não recebe cliques: o toque chega ao card, que abre o Street View em
+tela cheia no próprio mapa (os links do Google não abrem outra aba). Em **iOS**
 o fork não tem implementação; o pacote mostra o placeholder (nativo disponível
 no Android). Para outra plataforma/plugin, injete `streetViewBuilder`.
 

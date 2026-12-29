@@ -8,8 +8,8 @@ import 'street_view_stub.dart'
 /// Builder padrão do Street View.
 ///
 /// - Android: plugin nativo (`flutter_street_view`, fork do Gestão).
-/// - Web: panorama via Google Maps JavaScript API, com fallback para abrir o
-///   ponto no Google Maps se a API não estiver disponível.
+/// - Web: panorama via Google Maps JavaScript API; se a API não estiver
+///   disponível, o fallback só mostra um aviso (não abre outra aba).
 /// - Demais plataformas: placeholder.
 Widget buildDefaultStreetView(
   BuildContext context,
