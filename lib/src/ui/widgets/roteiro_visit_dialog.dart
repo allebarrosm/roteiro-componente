@@ -5,6 +5,11 @@ import '../../core/periodicity.dart';
 import '../../core/roteiro_client.dart';
 import '../../core/roteiro_visit_change.dart';
 import '../../core/visity_day.dart';
+import '../roteiro_layout.dart';
+import '../theme/roteiro_web_colors.dart';
+import '../theme/visity_day_ui.dart';
+import 'roteiro_web_body.dart' show roteiroWebDays;
+import 'roteiro_web_dialog.dart';
 
 /// Diálogo de edição de um ponto do roteiro.
 ///
@@ -17,6 +22,7 @@ class RoteiroVisitDialog extends StatefulWidget {
     required this.client,
     this.onDelete,
     this.nextSequence,
+    this.layout,
   });
 
   final RoteiroClient client;
@@ -28,11 +34,15 @@ class RoteiroVisitDialog extends StatefulWidget {
   /// `getSeq` do BackOffice.
   final int Function(VisityDay day)? nextSequence;
 
+  /// Aparência do diálogo. Nulo: a da plataforma ([RoteiroLayout.platform]).
+  final RoteiroLayout? layout;
+
   static Future<RoteiroVisitChange?> show(
     BuildContext context,
     RoteiroClient client, {
     Future<bool> Function()? onDelete,
     int Function(VisityDay day)? nextSequence,
+    RoteiroLayout? layout,
   }) {
     return showDialog<RoteiroVisitChange>(
       context: context,
@@ -40,6 +50,7 @@ class RoteiroVisitDialog extends StatefulWidget {
         client: client,
         onDelete: onDelete,
         nextSequence: nextSequence,
+        layout: layout,
       ),
     );
   }
@@ -151,12 +162,14 @@ class _RoteiroVisitDialogState extends State<RoteiroVisitDialog> {
       },
     );
 
-    if (selected != null && mounted) {
-      setState(() {
-        _day = selected;
-        _applyNextSequence();
-      });
-    }
+    if (selected != null && mounted) _selectDay(selected);
+  }
+
+  void _selectDay(VisityDay day) {
+    setState(() {
+      _day = day;
+      _applyNextSequence();
+    });
   }
 
   Future<void> _pickPeriodicity() async {
@@ -230,6 +243,241 @@ class _RoteiroVisitDialogState extends State<RoteiroVisitDialog> {
 
   @override
   Widget build(BuildContext context) {
+    return switch (widget.layout ?? RoteiroLayout.platform) {
+      RoteiroLayout.mobile => _buildMobile(context),
+      RoteiroLayout.web => _buildWeb(context),
+    };
+  }
+
+  /// Todas as opções abertas, sem os menus do mobile. Excluir fica à esquerda,
+  /// em vermelho e discreto; salvar é a ação principal à direita.
+  Widget _buildWeb(BuildContext context) {
+    final colors = RoteiroWebColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final client = widget.client;
+    final agent = [client.agentCode, client.representativeName]
+        .where((value) => value != null && value.trim().isNotEmpty)
+        .join(' · ');
+
+    final date = RoteiroWebField(
+      label: 'Data base',
+      child: _webBox(
+        colors,
+        icon: Icons.calendar_today_outlined,
+        text: _dateBase == null ? 'Selecionar' : _formatDate(_dateBase!),
+        onTap: _pickDate,
+      ),
+    );
+    final sequence = RoteiroWebField(
+      label: 'Sequência',
+      child: SizedBox(height: 44, child: _webSequence(colors)),
+    );
+
+    return RoteiroWebDialog(
+      icon: Icons.storefront_outlined,
+      title: 'Cliente ${client.personCode}',
+      subtitle: [client.displayName, client.address]
+          .where((value) => value.trim().isNotEmpty)
+          .join(' · '),
+      subtitleIcon: Icons.place_outlined,
+      onClose: _deleting ? null : () => Navigator.of(context).pop(),
+      actions: _webActions(colors, scheme),
+      child: AbsorbPointer(
+        absorbing: _deleting,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (agent.isNotEmpty) ...[
+              RoteiroWebField(
+                label: 'Representante',
+                child: _webBox(
+                  colors,
+                  icon: Icons.person_outline,
+                  text: agent,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 5, child: date),
+                const SizedBox(width: 12),
+                Expanded(flex: 4, child: sequence),
+              ],
+            ),
+            const SizedBox(height: 16),
+            RoteiroWebPair(
+              first: RoteiroWebOptionGroup<VisityDay>(
+                title: 'Dia da visita',
+                icon: Icons.calendar_month_outlined,
+                items: roteiroWebDays,
+                labelOf: (day) => day.title,
+                colorOf: (day) => day.color,
+                selected: {if (_day != null) _day!},
+                onTap: _selectDay,
+              ),
+              second: RoteiroWebOptionGroup<PeriodicityFilter>(
+                title: 'Frequência',
+                icon: Icons.repeat,
+                items: PeriodicityFilter.values,
+                labelOf: (periodicity) => periodicity.label,
+                selected: {if (_periodicity != null) _periodicity!},
+                onTap: (value) => setState(() => _periodicity = value),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              widget.nextSequence == null
+                  ? 'Ao mudar a data base, o dia da visita é ajustado.'
+                  : 'Ao mudar a data base, o dia da visita e a sequência '
+                      'são ajustados.',
+              style: TextStyle(fontSize: 12, color: colors.textTertiary),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: TextStyle(color: scheme.error)),
+            ],
+            if (_deleting) ...[
+              const SizedBox(height: 16),
+              const LinearProgressIndicator(),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _webActions(RoteiroWebColors colors, ColorScheme scheme) {
+    const label = TextStyle(fontWeight: FontWeight.w600);
+    const padding = EdgeInsets.symmetric(horizontal: 14, vertical: 14);
+
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      runAlignment: WrapAlignment.end,
+      runSpacing: 8,
+      children: [
+        if (widget.onDelete != null)
+          TextButton.icon(
+            onPressed: _deleting ? null : _delete,
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.error,
+              padding: padding,
+            ),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Excluir agenda', style: label),
+          )
+        else
+          const SizedBox.shrink(),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            TextButton(
+              onPressed: _deleting ? null : () => Navigator.of(context).pop(),
+              style: TextButton.styleFrom(
+                foregroundColor: colors.textSecondary,
+                padding: padding,
+              ),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton.icon(
+              onPressed: _deleting ? null : _save,
+              style: FilledButton.styleFrom(
+                padding: padding,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: const Icon(Icons.check, size: 18),
+              label: const Text('Salvar alterações', style: label),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _webSequence(RoteiroWebColors colors) {
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: color, width: width),
+        );
+
+    // No navegador a densidade padrão é compacta e deixaria este campo mais
+    // baixo que o da data, ao lado.
+    return Theme(
+      data: Theme.of(context).copyWith(visualDensity: VisualDensity.standard),
+      child: TextField(
+        controller: _sequence,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        style: TextStyle(fontSize: 14, color: colors.textPrimary),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          prefixIcon: Icon(
+            Icons.format_list_numbered,
+            size: 18,
+            color: colors.textTertiary,
+          ),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 36, minHeight: 36),
+          enabledBorder: border(colors.borderStrong),
+          focusedBorder: border(colors.primary, 1.5),
+        ),
+      ),
+    );
+  }
+
+  /// Caixa de 44 de altura. Sem [onTap] é só leitura, com fundo apagado.
+  Widget _webBox(
+    RoteiroWebColors colors, {
+    required IconData icon,
+    required String text,
+    VoidCallback? onTap,
+  }) {
+    final readOnly = onTap == null;
+    return Material(
+      color: readOnly ? colors.surfaceMuted : colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: readOnly ? colors.border : colors.borderStrong),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: colors.textTertiary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color:
+                          readOnly ? colors.textSecondary : colors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobile(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final textColor =

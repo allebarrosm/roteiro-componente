@@ -10,7 +10,7 @@ store e um modelo canônico para provar o desenho ponta a ponta.
 
 - Android e Web com o mesmo código Dart.
 - `google_maps_flutter` (Web via implementação oficial `google_maps_flutter_web`).
-- Street View nativo Android (fork do Gestão) com verificação de disponibilidade; no Web, fallback com link para o Google Maps.
+- Street View nativo Android (fork do Gestão) com verificação de disponibilidade; no Web, panorama da Maps JavaScript API com fallback para o Google Maps.
 - 42 testes de núcleo/store/edição/street view passando; `flutter analyze` limpo; `flutter build web` OK.
 
 ---
@@ -228,6 +228,47 @@ showModalBottomSheet(
 );
 ```
 
+### Layout Web
+
+O visual da tela de Roteiro do BackOffice. As cores saem do `ColorScheme` do
+app (`primary`, `primaryContainer`, `surface`, `outline`...).
+
+```dart
+RoteiroWebBody(
+  isMap: isMap,
+  onViewChanged: (value) => setState(() => isMap = value),
+  total: totalDeClientes,
+  scheduled: totalAgendados,
+  showRoute: store.showRoute,
+  onShowRoute: store.setShowRoute,
+  showSequence: store.showSequence,
+  onShowSequence: store.setShowSequence,
+  showClients: store.showClients,
+  onShowClients: store.setShowClients,
+  noScheduling: store.filter.noScheduling,
+  onNoScheduling: store.setNoScheduling,
+  map: (_) => RoteiroMap(
+    controller: mapController,
+    controls: RoteiroMapControls.pills,
+    markers: store.markers,
+    // ...
+  ),
+  grid: (_) => minhaGrade,
+);
+
+RoteiroWebFilterDialog.show(
+  context,
+  filter: store.filter,
+  onApply: store.setFilter,
+  agentSelector: seletorDeRepresentante, // opcional
+);
+```
+
+`RoteiroVisitDialog` usa o layout Web sozinho no navegador; passe `layout` para
+escolher. `RoteiroCoordinateCard` entra em `detailsCard` do `RoteiroMap`.
+
+A grade, a API, o cache de respostas e os avisos continuam no app.
+
 ### Mapeando o modelo de cada app
 
 ```dart
@@ -277,8 +318,8 @@ Sem chave, o botão é liberado e o plugin nativo decide. Com chave, pontos sem
 cobertura retornam `RoteiroStreetViewResult.unavailable` e o mapa mostra
 "Street View indisponível para este ponto.".
 
-No **Web** não existe panorama nativo — mesma limitação do Gestão/BackOffice.
-O fallback mostra a coordenada e o botão **Abrir no Google Maps**. Em **iOS**
+No **Web** o panorama é o `StreetViewPanorama` da Maps JavaScript API; se ele não
+carregar, o fallback mostra a coordenada e o botão **Abrir no Google Maps**. Em **iOS**
 o fork não tem implementação; o pacote mostra o placeholder (nativo disponível
 no Android). Para outra plataforma/plugin, injete `streetViewBuilder`.
 
@@ -296,7 +337,7 @@ no Android). Para outra plataforma/plugin, injete `streetViewBuilder`.
 | Street View | nativo Android (fork do Gestão) + metadata; Web com fallback |
 | Edição | opt-in (`editableVisits` + `onSaveVisit`), desligada por padrão |
 | Assets | empacotados (`packages/roteiro/...`); `map_style.txt` único |
-| Tela | **não** faz parte do pacote; cada app compõe a sua |
+| Tela | mobile: cada app compõe a sua; Web: `RoteiroWebBody` monta o visual, com dados e grade do app |
 
 ### O que ainda não está no PoC
 
@@ -319,8 +360,6 @@ Esses itens continuam no app, como descrito no documento de arquitetura da unifi
   controller multi-mapa.
 - **OSRM público**: `router.project-osrm.org` não tem SLA; para produção,
   injete `baseUrl` próprio ou outro `RouteService`.
-- **Street View no Web**: sem panorama nativo (como nos apps); o fallback abre
-  o ponto no Google Maps.
 - **Chave da metadata**: além da chave do mapa, a verificação de Street View
   usa a Street View Static API habilitada no projeto do Google Cloud.
 - **Testes de mapa**: o PoC cobre núcleo/store/serviço; a renderização do Google

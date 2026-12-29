@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, rootBundle;
 import 'package:flutter_floating_map_marker_titles_core/controller/fmto_controller.dart';
 import 'package:flutter_floating_map_marker_titles_core/model/floating_marker_title_info.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -10,9 +10,23 @@ import 'package:google_maps_flutter_floating_marker_titles/google_maps_flutter_f
 import '../platform/street_view.dart';
 import '../widgets/roteiro_circle_button.dart';
 import '../widgets/roteiro_info_window.dart';
+import '../widgets/roteiro_web_panel.dart';
 import 'roteiro_map_button.dart';
 import 'roteiro_map_controller.dart';
 import 'roteiro_street_view_request.dart';
+
+/// Aparência dos botões de Satélite e Street View sobre o mapa.
+enum RoteiroMapControls {
+  /// Botões redondos, só com ícone.
+  circles,
+
+  /// Pílulas com ícone e texto, como nas telas de Monitoramento do
+  /// BackOffice. A de Street View fica sempre visível: sem ponto selecionado
+  /// aparece desabilitada, explicando que é preciso clicar num pino.
+  ///
+  /// Em mapas estreitos voltam a ser botões redondos, para não cobrir o mapa.
+  pills,
+}
 
 /// Mapa do Roteiro, compartilhado entre Android e Web.
 ///
@@ -44,7 +58,9 @@ class RoteiroMap extends StatefulWidget {
     this.showFullScreenButton = true,
     this.showMapTypeButton = true,
     this.showStreetViewButton = true,
+    this.controls = RoteiroMapControls.circles,
     this.fullscreen = false,
+    this.onExitFullscreen,
   });
 
   final RoteiroMapController controller;
@@ -79,16 +95,29 @@ class RoteiroMap extends StatefulWidget {
   final bool showFullScreenButton;
   final bool showMapTypeButton;
   final bool showStreetViewButton;
+  final RoteiroMapControls controls;
 
   /// Usado internamente pelo diálogo de tela cheia.
   final bool fullscreen;
+
+  /// Usado internamente pelo diálogo de tela cheia: fecha o diálogo. Com ele
+  /// o botão de tela cheia vira "Sair da tela cheia" no mesmo lugar.
+  final VoidCallback? onExitFullscreen;
 
   @override
   State<RoteiroMap> createState() => _RoteiroMapState();
 }
 
 class _RoteiroMapState extends State<RoteiroMap> {
+  /// Abaixo desta largura as pílulas não cabem ao lado dos outros botões.
+  static const double _pillsMinWidth = 480;
+
   bool _styleRequested = false;
+
+  /// Configuração atual do mapa enquanto a tela cheia está aberta. O
+  /// diálogo reconstrói com ela, então marcadores, títulos e cards
+  /// selecionados depois de abrir também aparecem lá.
+  final ValueNotifier<RoteiroMap?> _fullscreenSource = ValueNotifier(null);
 
   List<FloatingMarkerTitleInfo>? _titlesSource;
   Set<Marker>? _titlesMarkers;
@@ -131,6 +160,14 @@ class _RoteiroMapState extends State<RoteiroMap> {
   @override
   void didUpdateWidget(covariant RoteiroMap oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_fullscreenSource.value != null) {
+      // Fora do build: o diálogo está em outra rota.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _fullscreenSource.value != null) {
+          _fullscreenSource.value = widget;
+        }
+      });
+    }
     if (!setEquals(oldWidget.markers, widget.markers) ||
         oldWidget.clustering != widget.clustering) {
       widget.controller.setMarkers(
@@ -163,18 +200,43 @@ class _RoteiroMapState extends State<RoteiroMap> {
 
   @override
   Widget build(BuildContext context) {
-    return Observer(
-      builder: (context) {
-        final controller = widget.controller;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (controller.isStreetView)
-              _buildStreetView(context)
-            else
-              _buildMap(),
-            if (!controller.isStreetView) ..._buildOverlay(context),
-          ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final usePills = widget.controls == RoteiroMapControls.pills &&
+            constraints.maxWidth >= _pillsMinWidth;
+        // O LayoutBuilder fica por fora: o Observer precisa ler o controller
+        // no próprio build.
+        return Observer(
+          builder: (context) {
+            final controller = widget.controller;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (controller.isStreetView)
+                  _buildStreetView(context)
+                else
+                  _buildMap(),
+                if (!controller.isStreetView)
+                  ..._buildOverlay(usePills: usePills),
+                if (widget.controls == RoteiroMapControls.pills &&
+                    widget.showStreetViewButton &&
+                    controller.isStreetView)
+                  Positioned(
+                    top: 17,
+                    right: 12,
+                    child: SafeArea(
+                      bottom: false,
+                      child: RoteiroWebMapPill(
+                        label: 'Fechar Street View',
+                        icon: Icons.close,
+                        active: true,
+                        onTap: controller.closeStreetView,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
     );
@@ -231,9 +293,8 @@ class _RoteiroMapState extends State<RoteiroMap> {
     }
   }
 
-  List<Widget> _buildOverlay(BuildContext context) {
+  List<Widget> _buildOverlay({required bool usePills}) {
     final controller = widget.controller;
-    final target = widget.streetViewTarget;
 
     return [
       if (widget.customButton != null)
@@ -258,23 +319,7 @@ class _RoteiroMapState extends State<RoteiroMap> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (widget.showMapTypeButton)
-                RoteiroCircleButton(
-                  icon: controller.isNormalType
-                      ? Icons.satellite_alt_outlined
-                      : Icons.map_outlined,
-                  tooltip: controller.isNormalType ? 'Satélite' : 'Mapa',
-                  onTap: controller.toggleMapType,
-                ),
-              if (widget.showStreetViewButton && target != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: RoteiroCircleButton(
-                    icon: Icons.streetview_outlined,
-                    tooltip: 'Street View',
-                    onTap: () => controller.openStreetView(target),
-                  ),
-                ),
+              if (usePills) _pills() else _circles(),
               if (widget.showFullScreenButton && !widget.fullscreen)
                 Padding(
                   padding: const EdgeInsets.only(left: 8),
@@ -282,6 +327,15 @@ class _RoteiroMapState extends State<RoteiroMap> {
                     icon: Icons.fullscreen_outlined,
                     tooltip: 'Tela cheia',
                     onTap: _openFullscreen,
+                  ),
+                ),
+              if (widget.fullscreen && widget.onExitFullscreen != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: RoteiroCircleButton(
+                    icon: Icons.fullscreen_exit_outlined,
+                    tooltip: 'Sair da tela cheia',
+                    onTap: widget.onExitFullscreen!,
                   ),
                 ),
               if (widget.customButtonRight != null)
@@ -329,6 +383,65 @@ class _RoteiroMapState extends State<RoteiroMap> {
     ];
   }
 
+  Widget _circles() {
+    final controller = widget.controller;
+    final target = widget.streetViewTarget;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.showMapTypeButton)
+          RoteiroCircleButton(
+            icon: controller.isNormalType
+                ? Icons.satellite_alt_outlined
+                : Icons.map_outlined,
+            tooltip: controller.isNormalType ? 'Satélite' : 'Mapa',
+            onTap: controller.toggleMapType,
+          ),
+        if (widget.showStreetViewButton && target != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: RoteiroCircleButton(
+              icon: Icons.streetview_outlined,
+              tooltip: 'Street View',
+              onTap: () => controller.openStreetView(target),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _pills() {
+    final controller = widget.controller;
+    final target = widget.streetViewTarget;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.showMapTypeButton)
+          RoteiroWebMapPill(
+            label: controller.isNormalType ? 'Satélite' : 'Mapa',
+            icon: controller.isNormalType
+                ? Icons.satellite_alt_outlined
+                : Icons.map_outlined,
+            onTap: controller.toggleMapType,
+          ),
+        if (widget.showStreetViewButton)
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: RoteiroWebMapPill(
+              label: 'Street View',
+              icon: Icons.streetview,
+              tooltip: target == null ? 'Clique num pino para ver a rua' : null,
+              onTap: target == null
+                  ? null
+                  : () => controller.openStreetView(target),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildStreetView(BuildContext context) {
     final coordinate = widget.controller.streetView;
     if (coordinate == null) {
@@ -371,6 +484,10 @@ class _RoteiroMapState extends State<RoteiroMap> {
       onError: widget.controller.onError,
       initialZoom: widget.controller.lastZoom ?? widget.initialZoom,
     );
+    final initialTarget =
+        widget.controller.adjustedLocation ?? widget.initialTarget;
+    final initialZoom = widget.controller.lastZoom ?? widget.initialZoom;
+    _fullscreenSource.value = widget;
 
     await showGeneralDialog<void>(
       context: context,
@@ -379,33 +496,51 @@ class _RoteiroMapState extends State<RoteiroMap> {
       barrierColor: Colors.black,
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
-        return Scaffold(
-          backgroundColor: Colors.black,
-          body: RoteiroMap(
-            controller: fullController,
-            markers: widget.markers,
-            polylines: widget.polylines,
-            titles: widget.titles,
-            initialTarget:
-                widget.controller.adjustedLocation ?? widget.initialTarget,
-            initialZoom: widget.controller.lastZoom ?? widget.initialZoom,
-            clustering: widget.clustering,
-            streetViewTarget: widget.streetViewTarget,
-            streetViewBuilder: widget.streetViewBuilder,
-            infoWindow: widget.infoWindow,
-            onCloseInfoWindow: widget.onCloseInfoWindow,
-            onEditInfoWindow: widget.onEditInfoWindow,
-            detailsCard: widget.detailsCard,
-            showDetailsCard: widget.showDetailsCard,
-            onCloseDetails: widget.onCloseDetails,
-            customButton: widget.customButton,
-            customButtonRight: widget.customButtonRight,
-            customItem: widget.customItem,
-            onMapTap: widget.onMapTap,
-            showFullScreenButton: false,
-            showStreetViewButton: widget.showStreetViewButton,
-            showMapTypeButton: widget.showMapTypeButton,
-            fullscreen: true,
+        void exit() => Navigator.of(dialogContext).pop();
+
+        // Esc também sai da tela cheia.
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): exit,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              body: ValueListenableBuilder<RoteiroMap?>(
+                valueListenable: _fullscreenSource,
+                builder: (context, source, _) {
+                  final map = source ?? widget;
+                  return RoteiroMap(
+                    controller: fullController,
+                    markers: map.markers,
+                    polylines: map.polylines,
+                    titles: map.titles,
+                    initialTarget: initialTarget,
+                    initialZoom: initialZoom,
+                    clustering: map.clustering,
+                    streetViewTarget: map.streetViewTarget,
+                    streetViewBuilder: map.streetViewBuilder,
+                    infoWindow: map.infoWindow,
+                    onCloseInfoWindow: map.onCloseInfoWindow,
+                    onEditInfoWindow: map.onEditInfoWindow,
+                    detailsCard: map.detailsCard,
+                    showDetailsCard: map.showDetailsCard,
+                    onCloseDetails: map.onCloseDetails,
+                    customButton: map.customButton,
+                    customButtonRight: map.customButtonRight,
+                    customItem: map.customItem,
+                    onMapTap: map.onMapTap,
+                    showFullScreenButton: false,
+                    showStreetViewButton: map.showStreetViewButton,
+                    showMapTypeButton: map.showMapTypeButton,
+                    controls: map.controls,
+                    fullscreen: true,
+                    onExitFullscreen: exit,
+                  );
+                },
+              ),
+            ),
           ),
         );
       },
@@ -414,6 +549,7 @@ class _RoteiroMapState extends State<RoteiroMap> {
       },
     );
 
+    _fullscreenSource.value = null;
     fullController.dispose();
   }
 }

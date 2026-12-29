@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -41,6 +42,7 @@ class RoteiroDemoPage extends StatefulWidget {
 class _RoteiroDemoPageState extends State<RoteiroDemoPage> {
   late final RoteiroMapController _mapController;
   late final RoteiroStore _store;
+  bool _isMap = true;
 
   @override
   void initState() {
@@ -107,6 +109,13 @@ class _RoteiroDemoPageState extends State<RoteiroDemoPage> {
   }
 
   Future<void> _openFilters() {
+    if (kIsWeb) {
+      return RoteiroWebFilterDialog.show(
+        context,
+        filter: _store.filter,
+        onApply: _store.setFilter,
+      );
+    }
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -160,6 +169,30 @@ class _RoteiroDemoPageState extends State<RoteiroDemoPage> {
     );
   }
 
+  Widget _webBody(Widget map) {
+    return RoteiroWebBody(
+      isMap: _isMap,
+      onViewChanged: (value) => setState(() => _isMap = value),
+      total: _store.clients.length,
+      scheduled: _store.clients.where((client) => client.day != null).length,
+      showRoute: _store.showRoute,
+      onShowRoute: _store.setShowRoute,
+      showSequence: _store.showSequence,
+      onShowSequence: _store.setShowSequence,
+      showClients: _store.showClients,
+      onShowClients: _store.setShowClients,
+      noScheduling: _store.filter.noScheduling,
+      onNoScheduling: _store.setNoScheduling,
+      map: (_) => map,
+      // Cada app usa a grade dele; a lista do pacote basta para a demo.
+      grid: (_) => RoteiroClientList(
+        clients: _store.visibleClients,
+        selected: _store.selected,
+        onTap: _editVisit,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Observer(
@@ -170,56 +203,60 @@ class _RoteiroDemoPageState extends State<RoteiroDemoPage> {
             ? null
             : LatLng(coordinate.latitude, coordinate.longitude);
 
-        return Scaffold(
-          body: RoteiroMap(
-            controller: _mapController,
-            markers: _store.markers,
-            polylines: _store.showRoute ? _store.polylines : const <Polyline>{},
-            titles: _store.titles,
-            initialTarget: const LatLng(-8.0578, -34.8829),
-            initialZoom: 12,
-            streetViewTarget: streetViewTarget,
-            infoWindow: selected == null
-                ? null
-                : RoteiroInfoWindowData(
-                    title: selected.displayName,
-                    subtitle: selected.address,
-                    rows: selected.toView(),
-                  ),
-            onCloseInfoWindow: _store.clearSelection,
-            onEditInfoWindow: selected == null || !_store.editableVisits
-                ? null
-                : () => _editVisit(selected),
-            detailsCard: selected == null
-                ? null
-                : RoteiroDetailsCard(
-                    title: selected.displayName,
-                    address: selected.address,
-                    subtitle: [
-                      selected.day?.title,
-                      selected.periodicity?.label,
-                    ].whereType<String>().join(' · '),
-                    onClose: _store.clearSelection,
-                    onStreetView: streetViewTarget == null
-                        ? null
-                        : () => _mapController.openStreetView(
-                              streetViewTarget,
-                            ),
-                  ),
-            showDetailsCard: selected != null,
-            customButton: RoteiroMapButton(
-              icon: Icons.tune,
-              tooltip: 'Filtros',
-              active: !_store.filter.isEmpty,
-              onTap: _openFilters,
-            ),
-            customButtonRight: RoteiroMapButton(
-              icon: Icons.list_alt_outlined,
-              tooltip: 'Clientes',
-              onTap: _openClients,
-            ),
-            onMapTap: (_) => _store.clearSelection(),
+        final map = RoteiroMap(
+          controller: _mapController,
+          controls:
+              kIsWeb ? RoteiroMapControls.pills : RoteiroMapControls.circles,
+          markers: _store.markers,
+          polylines: _store.showRoute ? _store.polylines : const <Polyline>{},
+          titles: _store.titles,
+          initialTarget: const LatLng(-8.0578, -34.8829),
+          initialZoom: 12,
+          streetViewTarget: streetViewTarget,
+          infoWindow: selected == null
+              ? null
+              : RoteiroInfoWindowData(
+                  title: selected.displayName,
+                  subtitle: selected.address,
+                  rows: selected.toView(),
+                ),
+          onCloseInfoWindow: _store.clearSelection,
+          onEditInfoWindow: selected == null || !_store.editableVisits
+              ? null
+              : () => _editVisit(selected),
+          detailsCard: selected == null
+              ? null
+              : RoteiroDetailsCard(
+                  title: selected.displayName,
+                  address: selected.address,
+                  subtitle: [
+                    selected.day?.title,
+                    selected.periodicity?.label,
+                  ].whereType<String>().join(' · '),
+                  onClose: _store.clearSelection,
+                  onStreetView: streetViewTarget == null
+                      ? null
+                      : () => _mapController.openStreetView(
+                            streetViewTarget,
+                          ),
+                ),
+          showDetailsCard: selected != null,
+          customButton: RoteiroMapButton(
+            icon: Icons.tune,
+            tooltip: 'Filtros',
+            active: !_store.filter.isEmpty,
+            onTap: _openFilters,
           ),
+          customButtonRight: RoteiroMapButton(
+            icon: Icons.list_alt_outlined,
+            tooltip: 'Clientes',
+            onTap: _openClients,
+          ),
+          onMapTap: (_) => _store.clearSelection(),
+        );
+
+        return Scaffold(
+          body: kIsWeb ? _webBody(map) : map,
           floatingActionButton: _store.isLoading
               ? const FloatingActionButton(
                   onPressed: null,

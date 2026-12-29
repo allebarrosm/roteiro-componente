@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.4 — 2026-12-29
+
+Visual da tela de Roteiro do BackOffice no layout Web. As cores vêm do
+`ColorScheme` do app, então acompanham a skin e o modo escuro.
+
+- `RoteiroWebBody`: a tela montada — mapa ou grade com cantos arredondados,
+  legenda dos dias e painel lateral (Mapa/Grade, total e agendados, percurso,
+  sequência, nome do cliente, sem agendamento). As peças também são públicas
+  (`RoteiroWebLayout`, `RoteiroWebPanel`, `RoteiroWebDayLegend`...).
+- `RoteiroMap(controls: RoteiroMapControls.pills)`: Satélite e Street View em
+  pílulas com texto. O padrão continua sendo os botões redondos.
+- `RoteiroWebFilterDialog`: representante, dias e frequência em rascunho, com
+  contador do que está marcado.
+- `RoteiroVisitDialog` ganha o layout Web, com dia e frequência abertos lado a
+  lado. **É o padrão quando o app roda no navegador**; `layout:
+  RoteiroLayout.mobile` mantém o anterior. O resultado e as validações são os
+  mesmos.
+- `RoteiroCoordinateCard`: miniatura do Street View, dados do cliente e o botão
+  de mudar a coordenada.
+
+## 0.2.3 — 2026-12-28
+
+- Tela cheia do `RoteiroMap` ganha o botão "Sair da tela cheia", no mesmo
+  lugar do botão de expandir, e fecha também com a tecla Esc. Antes não havia
+  como voltar no Web sem recarregar a página.
+- A tela cheia acompanha o mapa de origem: marcadores, títulos e cards
+  alterados depois de expandir também aparecem nela.
+
 ## Não lançado
 
 - Carga do mapa por área visível + agrupamento por zoom
